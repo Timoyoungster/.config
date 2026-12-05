@@ -48,6 +48,12 @@ add({
 -- git
 add('tpope/vim-fugitive')
 
+-- diff 
+add("martindur/zdiff.nvim")
+
+-- pr reviews
+add('smnatale/remark.nvim')
+
 -------------
 -- CONFIGS --
 -------------
@@ -101,6 +107,47 @@ vim.keymap.set("n", "<C-S-N>", function() harpoon:list():next() end)
 -- FUGITIVE
 
 vim.keymap.set("n", "<leader>g", ":G<cr>")
+
+-- REMARK.NVIM
+
+require('remark').setup({
+  open = "vsplit",
+  snippets = true,
+  signs = true,
+  sign_text = "r",
+  virtual_text = false,
+  github = {
+    mode = "run",
+    open = true,
+  },
+})
+
+vim.keymap.set({ "n", "x" }, "<leader>rc", "<cmd>RemarkComment<cr>")
+vim.keymap.set("n", "<leader>rf", "<cmd>RemarkComment!<cr>")
+vim.keymap.set("n", "<leader>rd", "<cmd>RemarkDone<cr>")
+vim.keymap.set("n", "<leader>rq", "<cmd>RemarkExport quickfix<cr>")
+vim.keymap.set("n", "<leader>re", "<cmd>RemarkExport github<cr>")
+vim.keymap.set("n", "<leader>rc", "<cmd>RemarkClear<cr>")
+vim.keymap.set("n", "<leader>rs", "<cmd>RemarkStart<cr>")
+
+-- Zdiff
+
+vim.keymap.set("n", "<leader>zd", "<cmd>Zdiff<cr>")
+vim.keymap.set("n", "<leader>zz", ":Zdiff ")
+
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'zdiff',
+  callback = function(args)
+    local opts = { buffer = args.buf, silent = true }
+
+    vim.keymap.set("n", "=",     "<cmd>ZdiffToggle<cr>",  opts)
+    vim.keymap.set("n", "<C-y>", "<cmd>ZdiffToggle<cr>",  opts)
+    vim.keymap.set("n", "<CR>",  "<cmd>ZdiffOpen<cr>",    opts)
+    vim.keymap.set("n", "R",     "<cmd>ZdiffRefresh<cr>", opts)
+    vim.keymap.set("n", "q",     "<cmd>bdelete<cr>",      opts)
+    vim.keymap.set("n", "<C-c>", "<cmd>bdelete<cr>",      opts)
+  end,
+})
 
 -- OTHER
 
