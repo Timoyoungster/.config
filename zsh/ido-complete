@@ -1,0 +1,152 @@
+#!/bin/zsh
+
+##############################################################################
+# ido-complete - zsh completion through the ido-select inline picker         #
+#                                                                            #
+# Runs the normal completion system, captures every candidate it would add  #
+# (by wrapping compadd, like fzf-tab), lets you pick one with ido-select and #
+# inserts it with the original compadd options.                              #
+#                                                                            #
+# Picker keys as in ido-select, plus:                                        #
+#       /    accept a directory and continue completing inside it            #
+# Falls back to expand-or-complete if nothing was captured.                  #
+# Widgets: ido-complete (first match selected), ido-complete-reverse (last). #
+##############################################################################
+
+(( $+functions[ido-select] )) || source ~/.config/zsh/ido-select
+
+# captured candidates (parallel arrays)
+typeset -ga _ido_cdisp _ido_cword _ido_cargs _ido_cdir \
+            _ido_cipre _ido_cpre _ido_csuf _ido_cisuf
+typeset -gi _ido_choice
+
+# replacement for compadd during capture
+_ido-compadd() {
+  local -A apre hpre _oad
+  local -a isfile _opts __
+  zparseopts -a _opts P:=apre p:=hpre d:=__ X+:=__ O:=_oad A:=_oad D:=_oad f=isfile \
+             i: S: s: I: x:=__ r: R: W: F: M+: E: q e Q n U C \
+             J:=__ V:=__ a=__ l=__ k=__ o::=__ 1=__ 2=__
+
+  # -O/-A/-D only compute matches: pass through
+  if (( $#_oad )); then
+    builtin compadd "$@"
+    return
+  fi
+
+  local -a hits
+  builtin compadd -A hits "$@"
+  local ret=$?
+  (( $#hits )) || return $ret
+
+  local -a opts_=( "${(@kv)apre}" "${(@kv)hpre}" $isfile "${(@)_opts}" )
+  local args=${(j: :)${(@qq)opts_}}
+
+  # real directory of file matches, to mark directories with a trailing /
+  local dir=
+  if (( $#isfile )); then
+    dir=${(Q)${:-$IPREFIX${hpre[-p]}}}
+    dir=${dir/#\~/$HOME}
+  fi
+
+  local w
+  for w in $hits; do
+    [[ -z $w ]] && continue
+    _ido_cword+=$w
+    _ido_cargs+=$args
+    _ido_cipre+=$IPREFIX _ido_cpre+=$PREFIX _ido_csuf+=$SUFFIX _ido_cisuf+=$ISUFFIX
+    if (( $#isfile )) && [[ -d $dir${(Q)w} ]]; then
+      _ido_cdisp+="$w/" _ido_cdir+=1
+    else
+      _ido_cdisp+=$w _ido_cdir+=0
+    fi
+  done
+
+  # report success so _main_complete doesn't retry with the next matcher
+  builtin compadd -U -Q ''
+}
+
+# completion widget 1: run the completion system and capture candidates
+_ido-capture-fn() {
+  functions[compadd]=$functions[_ido-compadd]
+  {
+    _main_complete "$@"
+  } always {
+    unfunction compadd
+  }
+  compstate[insert]=''
+  compstate[list]=''
+}
+
+# completion widget 2: insert candidate $_ido_choice
+_ido-insert-fn() {
+  local -i i=$_ido_choice
+  local -a args=()
+  [[ -n $_ido_cargs[i] ]] && args=( "${(@Q)${(z)_ido_cargs[i]}}" )
+  IPREFIX=$_ido_cipre[i] PREFIX=$_ido_cpre[i] SUFFIX=$_ido_csuf[i] ISUFFIX=$_ido_cisuf[i]
+  # -U replaces the whole word incl. ignored prefix/suffix, so pass them again
+  builtin compadd -U -i "$IPREFIX" -I "$ISUFFIX" "${args[@]}" -Q -- "$_ido_cword[i]"
+  compstate[list]=''
+  compstate[insert]='1'
+  [[ $RBUFFER == ' '* ]] || compstate[insert]+=' '
+}
+
+_ido-dummy() {}
+
+zle -N _ido-dummy
+zle -C _ido-capture complete-word _ido-capture-fn
+zle -C _ido-insert  complete-word _ido-insert-fn
+
+ido-complete() {
+  # ido-complete-reverse starts with the last match selected
+  local -a selopts=( -r -a / )
+  [[ $WIDGET == ido-complete-reverse ]] && selopts+=( -l )
+  local -i cont=1 n i
+  local -a uniq
+  local -A seen
+  local init
+
+  while (( cont )); do
+    cont=0
+    _ido_cdisp=() _ido_cword=() _ido_cargs=() _ido_cdir=()
+    _ido_cipre=() _ido_cpre=() _ido_csuf=() _ido_cisuf=()
+
+    zle _ido-capture
+    n=$#_ido_cword
+
+    if (( n == 0 )); then
+      zle expand-or-complete
+      return
+    fi
+
+    # dedupe by display string, remember first index
+    uniq=() seen=()
+    for (( i = 1; i <= n; i++ )); do
+      (( $+seen[$_ido_cdisp[i]] )) && continue
+      seen[$_ido_cdisp[i]]=$i
+      uniq+=$_ido_cdisp[i]
+    done
+
+    if (( $#uniq == 1 )); then
+      _ido_choice=$seen[$uniq[1]]
+    else
+      # show the line up to the current path component, use that component as query
+      init=${${LBUFFER##* }##*/}
+      ido-select $selopts -q "$init" "${LBUFFER%$init}" $uniq || { zle -R; return 1 }
+      _ido_choice=$seen[$REPLY]
+    fi
+
+    zle _ido-insert
+    if [[ $IDO_KEY == / && $_ido_cdir[_ido_choice] == 1 ]]; then
+      cont=1
+      # end this completion so the next capture starts fresh
+      zle _ido-dummy
+      zle -R
+    fi
+  done
+}
+
+zle -N ido-complete
+zle -N ido-complete-reverse ido-complete
+
+# vim:ts=2 sw=2 et:

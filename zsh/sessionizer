@@ -5,7 +5,18 @@ source ~/.config/zsh/searchpaths
 if [[ $# -eq 1 ]]; then
   selected=$1
 else
-  selected=$( ( find $SEARCHPATHS -mindepth 0 -maxdepth 2 -type d && ( tmux ls | cut -d : -f 1 ) ) | fzf --bind "ctrl-y:accept")
+  selected=
+  sessions=( ${(f)"$( tmux ls -F '#S' 2> /dev/null )"} )
+  candidates=( $sessions ${(f)"$( find $SEARCHPATHS -mindepth 0 -maxdepth 2 -type d )"} )
+  # ido-style picker: inline inside a ZLE widget, via ido-pick otherwise (e.g. tmux popup);
+  # fzf with SESSIONIZER_PICKER=fzf
+  if [[ -n $WIDGET && $SESSIONIZER_PICKER != fzf ]] && (( $+functions[ido-select] )); then
+    ido-select -p $#sessions "session: " $candidates && selected=$REPLY
+  elif [[ $SESSIONIZER_PICKER != fzf && -x ~/.config/zsh/ido-pick ]]; then
+    selected=$( ~/.config/zsh/ido-pick -p $#sessions "session: " $candidates )
+  else
+    selected=$( print -l -- $candidates | fzf --bind "ctrl-y:accept" )
+  fi
 fi
 
 if [[ -z $selected ]]; then

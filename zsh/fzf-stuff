@@ -6,10 +6,9 @@ export SEARCHPATHS=( ~ ~/github ~/.config/* ~/downloads ~/work )
 # CTRL-T - new tmux session with selected directory #
 #####################################################
 
-tmux-sessionizer() {
-  exec </dev/tty
-  exec <&1
+source ~/.config/zsh/ido-select
 
+tmux-sessionizer() {
   source ~/.config/zsh/sessionizer
 
   zle reset-prompt

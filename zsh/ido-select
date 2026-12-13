@@ -1,0 +1,233 @@
+#!/bin/zsh
+
+##############################################################################
+# ido-select - emacs ido-style inline picker for ZLE widgets                 #
+#                                                                            #
+#   ido-select [-p N] [-q QUERY] [-a KEYS] [-r] PROMPT CANDIDATE...          #
+#                                                                            #
+# Renders "PROMPT query { first | second | ... }" on the command line.       #
+# Returns 0 and sets REPLY to the chosen candidate, 1 on abort.              #
+# -p N: the first N candidates are pinned, i.e. always listed before all     #
+#       other matches.                                                       #
+# -q QUERY: initial query.                                                   #
+# -a KEYS: extra keys that accept the selection; the key used to accept is   #
+#       stored in IDO_KEY (empty for RET / C-y / TAB).                       #
+# -r: raw, no ~ abbreviation of $HOME and no prompt highlight.               #
+# -l: start with the last match selected.                                    #
+# Only works inside a ZLE widget.                                            #
+#                                                                            #
+# Keys: C-n / C-p (or arrows)  move selection                                #
+#       RET / C-y              accept selection                              #
+#       TAB                    complete common prefix (accept if unique)     #
+#       Backspace              delete char                                   #
+#       C-w / C-u              clear query                                   #
+#       C-g / C-c / ESC        abort                                         #
+##############################################################################
+
+# helpers below use ido-select's locals via dynamic scoping
+
+_ido-filter() {
+  cur=0 top=0
+  if [[ -z $q ]]; then
+    matches=( "${disp[@]}" )
+  else
+    local -a t1 t2 t3
+    local flex="(#i)*${(j:*:)${(@b)${(s::)q}}}*"
+    # 1. last path component starts with query
+    t1=( ${(M)disp:#(#i)(*/|)${q}[^/]#(/|)} )
+    # 2. query is a substring
+    t2=( ${(M)disp:#(#i)*${q}*} ); t2=( ${t2:|t1} )
+    # 3. flex: query chars in order
+    t3=( ${(M)disp:#${~flex}} ); t3=( ${t3:|t1} ); t3=( ${t3:|t2} )
+    matches=( $t1 $t2 $t3 )
+  fi
+  # pinned candidates first, keeping match order otherwise
+  if (( $#pins )); then
+    matches=( ${matches:*pins} ${matches:|pins} )
+  fi
+}
+
+# lay out matches starting at index $top (0-based) into $post,
+# sets $last (number of last visible match) and $hs/$he (selection range in $post)
+_ido-layout() {
+  local -i i
+  local item add
+  post=" {"
+  (( top > 0 )) && post+=" ... |"
+  last=$top hs=0 he=0
+  for (( i = top + 1; i <= $#matches; i++ )); do
+    item=$matches[i]
+    if (( i == top + 1 )); then
+      (( $#post + $#item + 10 > avail )) && item="${item[1,avail-$#post-13]}..."
+      add=" $item"
+    else
+      add=" | $item"
+      # room for this item plus " | ... }" (or " }" if it is the last match)
+      (( $#post + $#add + (i < $#matches ? 8 : 2) > avail )) && break
+    fi
+    if (( i == cur + 1 )); then
+      hs=$(( $#post + $#add - $#item ))
+      he=$(( hs + $#item ))
+    fi
+    post+=$add
+    last=$i
+  done
+  (( last < $#matches )) && post+=" | ..."
+  post+=" }"
+}
+
+_ido-render() {
+  local -i base=$(( $#prompt + $#q ))
+  local -i avail=$(( COLUMNS - pw - base - 2 ))
+  (( avail < 30 )) && avail=30
+  local post item
+  local -i last hs he
+
+  region_highlight=()
+  (( raw )) || region_highlight=( "P0 $#prompt fg=yellow" )
+
+  if (( ! $#matches )); then
+    post=" [No match]"
+    region_highlight+=( "P$base $(( base + $#post )) fg=red" )
+  elif (( $#matches == 1 )); then
+    item=$matches[1]
+    (( $#item + 4 > avail )) && item="${item[1,avail-7]}..."
+    post=" [$item]"
+    region_highlight+=( "P$(( base + 2 )) $(( base + 2 + $#item )) bold,fg=green" )
+  else
+    # only scroll once the selection leaves the visible window
+    (( cur < top )) && top=$cur
+    _ido-layout
+    while (( cur + 1 > last )); do
+      (( top++ ))
+      _ido-layout
+    done
+    region_highlight+=( "P$(( base + hs )) $(( base + he )) bold,fg=green" )
+  fi
+
+  PREDISPLAY=$prompt
+  BUFFER=$q
+  CURSOR=$#q
+  POSTDISPLAY=$post
+}
+
+_ido-next() { (( $#matches )) && cur=$(( (cur + 1) % $#matches )) }
+_ido-prev() { (( $#matches )) && cur=$(( (cur - 1 + $#matches) % $#matches )) }
+
+_ido-current() { (( $#matches )) && sel=$matches[cur+1] }
+
+_ido-tab() {
+  (( $#matches )) || return
+  if (( $#matches == 1 )); then
+    sel=$matches[1]
+    return
+  fi
+  # common prefix of the last path components (case-insensitive)
+  local -a names=( ${${matches%/}:t} )
+  local p=$names[1] n
+  for n in $names[2,-1]; do
+    while [[ ${(L)n} != ${(L)p}* ]]; do p=${p[1,-2]}; done
+  done
+  if (( $#p > $#q )) && [[ ${(L)p} == ${(L)q}* ]]; then
+    q=$p
+    _ido-filter
+  fi
+}
+
+_ido-escape() {
+  local seq= c
+  while read -t 0.02 -k c; do
+    seq+=$c
+    [[ $c == [A-Za-z~] ]] && break
+  done
+  case $seq in
+    ('') abort=1 ;; # lone ESC
+    ('[B'|'[C'|'OB'|'OC') _ido-next ;;
+    ('[A'|'[D'|'OA'|'OD') _ido-prev ;;
+    ('[200~') # bracketed paste
+      local p=
+      while read -k c; do
+        p+=$c
+        [[ $p == *$'\e[201~' ]] && break
+      done
+      p=${p%$'\e[201~'}
+      q+=${p//[$'\r\n']/}
+      _ido-filter ;;
+  esac
+}
+
+ido-select() {
+  emulate -L zsh
+  setopt extendedglob
+
+  local -i npin=0 raw=0 fromlast=0 abort=0
+  local q= akeys=
+  while [[ $1 == -* ]]; do
+    case $1 in
+      (-p) npin=$2; shift 2 ;;
+      (-q) q=$2;    shift 2 ;;
+      (-a) akeys=$2; shift 2 ;;
+      (-r) raw=1;   shift ;;
+      (-l) fromlast=1; shift ;;
+      (--) shift; break ;;
+      (*)  break ;;
+    esac
+  done
+  typeset -g IDO_KEY=
+
+  local prompt=$1; shift
+  local -a cands=( "$@" )
+  local -a disp=( "${(@)cands}" )
+  (( raw )) || disp=( "${(@)cands/#$HOME/~}" )
+  local -a pins=( "${(@)disp[1,npin]}" )
+  local -a matches
+  local -i cur=0 top=0
+  local key sel=
+
+  local obuf=$BUFFER opre=$PREDISPLAY opost=$POSTDISPLAY
+  local -i ocur=$CURSOR
+  local -a ohl=( "${region_highlight[@]}" )
+
+  local zero='%([BSUbfksu]|([FK]|){*})'
+  local -i pw=${#${(S%%)PROMPT//$~zero/}}
+
+  _ido-filter
+  (( fromlast && $#matches )) && cur=$(( $#matches - 1 ))
+  while [[ -z $sel ]] && (( ! abort )); do
+    _ido-render
+    zle -R
+    read -k key || break
+    if [[ -n $akeys && $akeys == *${key}* ]]; then
+      _ido-current && IDO_KEY=$key
+      continue
+    fi
+    case $key in
+      ($'\r'|$'\n'|$'\x19') _ido-current || continue ;;  # RET, C-y
+      ($'\x0e')             _ido-next ;;                 # C-n
+      ($'\x10')             _ido-prev ;;                 # C-p
+      ($'\x07'|$'\x03')     break ;;                     # C-g, C-c
+      ($'\x7f'|$'\x08')     q=${q[1,-2]}; _ido-filter ;; # Backspace
+      ($'\x17'|$'\x15')     q=; _ido-filter ;;           # C-w, C-u
+      ($'\t')               _ido-tab ;;
+      ($'\e')               _ido-escape ;;
+      (*) [[ $key == [[:print:]] ]] && { q+=$key; _ido-filter } ;;
+    esac
+  done
+
+  BUFFER=$obuf
+  CURSOR=$ocur
+  PREDISPLAY=$opre
+  POSTDISPLAY=$opost
+  region_highlight=( "${ohl[@]}" )
+  zle -R
+
+  if [[ -n $sel ]]; then
+    REPLY=$sel
+    (( raw )) || REPLY=${sel/#\~/$HOME}
+    return 0
+  fi
+  REPLY=
+  return 1
+}
+
+# vim:ts=2 sw=2 et:

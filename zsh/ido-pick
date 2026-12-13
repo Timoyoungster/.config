@@ -1,0 +1,45 @@
+#!/bin/zsh -f
+
+##############################################################################
+# ido-pick - standalone ido-select (dmenu-like) for use outside a ZLE widget #
+#                                                                            #
+#   ido-pick [ido-select options] PROMPT [CANDIDATE...]                      #
+#   ... | ido-pick [ido-select options] PROMPT                               #
+#                                                                            #
+# Prints the chosen candidate on stdout, exits 1 on abort.                   #
+# Needs a terminal (/dev/tty); runs the picker inside vared.                 #
+##############################################################################
+
+source ~/.config/zsh/ido-select
+
+typeset -ga _ip_opts
+while [[ $1 == -* ]]; do
+  case $1 in
+    (-p|-q|-a) _ip_opts+=( $1 $2 ); shift 2 ;;
+    (--)       shift; break ;;
+    (*)        _ip_opts+=( $1 ); shift ;;
+  esac
+done
+typeset -g _ip_prompt=$1; shift
+typeset -ga _ip_cands=( "$@" )
+if (( ! $#_ip_cands )) && [[ ! -t 0 ]]; then
+  _ip_cands=( ${(f)"$(cat)"} )
+fi
+exec < /dev/tty
+
+PROMPT=
+typeset -g _ip_result= _ip_ok=0
+
+_ido-pick-init() {
+  ido-select $_ip_opts "$_ip_prompt" $_ip_cands && { _ip_result=$REPLY; _ip_ok=1 }
+  zle .accept-line
+}
+zle -N zle-line-init _ido-pick-init
+
+_ip_dummy=
+vared -p '' _ip_dummy 2> /dev/tty
+
+(( _ip_ok )) || exit 1
+print -r -- $_ip_result
+
+# vim:ts=2 sw=2 et:

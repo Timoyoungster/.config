@@ -3,7 +3,14 @@
 source ~/.config/zsh/searchpaths
 
 setopt localoptions pipefail no_aliases 2> /dev/null
-f=$( find $SEARCHPATHS -mindepth 0 -maxdepth 2 -type d | fzf --bind "ctrl-y:accept" )
+f=
+dirs=( ${(f)"$( find $SEARCHPATHS -mindepth 0 -maxdepth 2 -type d )"} )
+# inline ido-style picker inside a ZLE widget, fzf otherwise (or with SESSIONIZER_PICKER=fzf)
+if [[ -n $WIDGET && $SESSIONIZER_PICKER != fzf ]] && (( $+functions[ido-select] )); then
+  ido-select "cd: " $dirs && f=$REPLY
+else
+  f=$( print -l -- $dirs | fzf --bind "ctrl-y:accept" )
+fi
 if [ -z $f ]; then; else
   cd $f
 fi

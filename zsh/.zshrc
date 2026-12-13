@@ -40,8 +40,10 @@ bindkey -e
 source ~/.config/zsh/fzf-stuff
 
 # vim-style completion navigation
-bindkey '^N' expand-or-complete
-bindkey '^P' reverse-menu-complete
+# C-n / C-p: ido-style inline completion, TAB: normal zsh completion menu
+source ~/.config/zsh/ido-complete
+bindkey '^N' ido-complete
+bindkey '^P' ido-complete-reverse
 bindkey '^Y' accept-line
 
 ##########
@@ -258,6 +260,13 @@ function zmk_build_both () {
   fi
   west build -d build/left -b nice_nano_v2 -- -DSHIELD=cradio_left -DZMK_CONFIG="/home/timo/github/zmk-config/config" -DZMK_EXTRA_MODULES="/home/timo/github/zmk-config/"
   west build -d build/right -b nice_nano_v2 -- -DSHIELD=cradio_right -DZMK_CONFIG="/home/timo/github/zmk-config/config" -DZMK_EXTRA_MODULES="/home/timo/github/zmk-config/"
+}
+
+# micromamba: hook is loaded lazily on first call, zero startup cost
+micromamba() {
+  unfunction micromamba
+  eval "$(command micromamba shell hook -s zsh)"
+  micromamba "$@"
 }
 
 ##########
