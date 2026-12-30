@@ -50,10 +50,16 @@
 !radian/*
 !/bugwarrior
 !bugwarrior/*
-!/applications
-!applications/*
 !/glide
 !glide/glide.ts
+
+# desktop files
+!/applications
+!applications/batcheck.desktop
+!applications/cradio_batcheck.desktop
+!applications/time.desktop
+!applications/work.desktop
+!applications/zathura.desktop
 
 # special handling for nchat
 !/nchat
