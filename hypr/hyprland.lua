@@ -269,6 +269,12 @@ hl.device({
   resolve_binds_by_sym = 1,
 })
 
+hl.device({
+  name                 = "zmk-project-cradio-keyboard",
+  kb_variant           = "",
+  resolve_binds_by_sym = 1,
+})
+
 
 hl.config({
   gestures = {
