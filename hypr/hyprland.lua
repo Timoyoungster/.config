@@ -43,7 +43,7 @@ hl.config({
 -- Set programs that you use
 local terminal_init = "ghostty"
 local terminal      = "ghostty +new-window"
-local bareterm      = "ghostty -e /bin/env zsh"
+local bareterm      = "ghostty -e /bin/env zsh +new-window"
 local browser       = "glide-bin"
 local menu          = "tofi-drun"
 
@@ -298,7 +298,7 @@ local mainMod = "SUPER" -- Sets "Windows" key as main modifier
 
 -- Example binds, see https://wiki.hypr.land/Configuring/Basics/Binds/ for more
 hl.bind(mainMod .. " + T", hl.dsp.exec_cmd(terminal))
-hl.bind(mainMod .. " + SHIFT + T", hl.dsp.exec_cmd(bareterm))
+hl.bind(mainMod .. " + SHIFT + T", hl.dsp.exec_cmd(bareterm, { floating = true }))
 hl.bind(mainMod .. " + B", hl.dsp.exec_cmd(browser))
 
 hl.bind(mainMod .. " + Q", hl.dsp.window.close())
